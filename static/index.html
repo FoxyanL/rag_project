@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Project Atlas - RAG ассистент</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="bg-shape bg-shape-one"></div>
+  <div class="bg-shape bg-shape-two"></div>
+
+  <main class="shell">
+    <section class="hero">
+      <div>
+        <p class="eyebrow">RAG assistant for students</p>
+        <h1>AI-ассистент для проектного управления, который отвечает только по базе знаний.</h1>
+        <p class="lead">
+          Прототип помогает разбирать Agile, Scrum, Kanban, DevOps и стандарты, не выдумывая ответы "из головы".
+        </p>
+      </div>
+      <div class="status-card">
+        <span class="status-dot"></span>
+        <div>
+          <strong>Backend</strong>
+          <p>FastAPI + ChromaDB + локальный retrieval</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="dashboard">
+      <aside class="panel toolbox">
+        <h2>Примеры запросов</h2>
+        <button class="example" data-question="Как Scrum помогает вести студенческий проект?">Как Scrum помогает вести студенческий проект?</button>
+        <button class="example" data-question="Чем Kanban полезен для небольших команд?">Чем Kanban полезен для небольших команд?</button>
+        <button class="example" data-question="Какие DevOps практики нужны для учебного проекта?">Какие DevOps практики нужны для учебного проекта?</button>
+        <button class="example" data-question="Что должно быть в backlog и критериях приемки?">Что должно быть в backlog и критериях приемки?</button>
+      </aside>
+
+      <section class="panel chat-panel">
+        <div class="chat-header">
+          <div>
+            <p class="eyebrow">Чат</p>
+            <h2>Спроси про проект, документацию или процессы</h2>
+          </div>
+          <div class="mode-pill" id="mode-pill">local-rag</div>
+        </div>
+
+        <div class="chat-log" id="chat-log"></div>
+
+        <form class="composer" id="chat-form">
+          <textarea id="question" rows="3" placeholder="Например: как оформить критерии приемки для учебного проекта?"></textarea>
+          <div class="composer-actions">
+            <p class="hint">Ответы строятся по найденным фрагментам базы знаний.</p>
+            <button type="submit">Отправить</button>
+          </div>
+        </form>
+      </section>
+
+      <aside class="panel sources-panel">
+        <div class="panel-title">
+          <div>
+            <p class="eyebrow">Источники</p>
+            <h2>Использованные документы</h2>
+          </div>
+          <span id="source-count">0</span>
+        </div>
+        <div id="sources"></div>
+      </aside>
+    </section>
+  </main>
+
+  <template id="message-template">
+    <article class="message">
+      <div class="message-meta"></div>
+      <div class="message-body"></div>
+    </article>
+  </template>
+
+  <template id="source-template">
+    <article class="source-card">
+      <div class="source-top">
+        <strong></strong>
+        <span></span>
+      </div>
+      <p></p>
+    </article>
+  </template>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
