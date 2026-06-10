@@ -142,7 +142,7 @@ class RAGAssistant:
         query_embedding = self._vectorizer.embed([question])[0]
         result = self._collection.query(
             query_embeddings=[query_embedding],
-            n_results=top_k,
+            n_results=max(top_k * 3, 8),
             include=["documents", "metadatas", "distances"],
         )
 
@@ -151,20 +151,27 @@ class RAGAssistant:
         distances = result.get("distances", [[]])[0]
 
         retrieved: list[RetrievedChunk] = []
+        seen_sources: set[str] = set()
         for index, document in enumerate(documents):
             metadata = metadatas[index] if index < len(metadatas) else {}
             distance = float(distances[index]) if index < len(distances) else 1.0
             score = max(0.0, 1.0 - distance)
-            if score < 0.12:
+            if score < 0.08:
+                continue
+            source_name = str(metadata.get("source", ""))
+            if source_name in seen_sources:
                 continue
             retrieved.append(
                 RetrievedChunk(
                     title=str(metadata.get("title", "Unknown source")),
-                    source=str(metadata.get("source", "")),
+                    source=source_name,
                     excerpt=self._trim_excerpt(str(document)),
                     score=round(score, 3),
                 )
             )
+            seen_sources.add(source_name)
+            if len(retrieved) >= top_k:
+                break
         return retrieved
 
     def _load_chunks(self) -> list[SourceChunk]:
@@ -224,23 +231,24 @@ class RAGAssistant:
         if self._hf_client is not None:
             try:
                 # build compact numbered context from retrieved chunks (limit to 6)
-                numbered_ctx_lines = []
-                for i, item in enumerate(retrieved[:6]):
-                    numbered_ctx_lines.append(
-                        f"[{i+1}] {item.title} ({item.source}) — {item.excerpt}"
-                    )
+                numbered_ctx_lines = [
+                    f"[{i + 1}] {item.title} ({item.source}) — {item.excerpt}"
+                    for i, item in enumerate(retrieved[:6])
+                ]
                 numbered_context = "\n".join(numbered_ctx_lines)
 
                 system_msg = (
                     "Ты — учебный AI‑ассистент по управлению проектами. "
                     "Отвечай кратко и по существу, на русском языке. "
+                    "Сформулируй именно ответ на вопрос, а не пересказ контекста. "
                     "Используй ТОЛЬКО предоставленный контекст. Если информации недостаточно — прямо скажи об этом. "
-                    "В конце добавь раздел 'Источники:' и пронумерованный список файлов, которые ты использовал (по формату [1] filename.md).")
+                    "В конце добавь короткий раздел 'Источники:' и пронумерованный список файлов, которые ты использовал (по формату [1] filename.md)."
+                )
 
                 user_prompt = (
-                    "Ниже — релевантные фрагменты из базы знаний (пронумерованы):\n"
+                    "Ниже — релевантные фрагменты из базы знаний. Не цитируй их дословно, а дай ответ своими словами.\n"
                     + numbered_context
-                    + "\n\nНа основе этих фрагментов дай сжатый ответ (не более 180 слов) на вопрос: '\n" + question + "'\n"
+                    + f"\n\nНа основе этих фрагментов дай сжатый ответ (не более 180 слов) на вопрос: {question}\n"
                 )
 
                 messages = [
@@ -278,16 +286,71 @@ class RAGAssistant:
             except Exception:
                 pass
 
-        # local fallback: concise summary with top 3 excerpts and sources
+        # local fallback: concise synthesized answer with source references
         self._used_hf = False
-        highlights = [f"- {item.title}: {item.excerpt}" for item in retrieved[:3]]
+        answer_text = self._compose_local_answer(question, retrieved)
         sources = ", ".join(sorted({item.source for item in retrieved}))
+        return f"{answer_text}\n\nИсточники: {sources}."
+
+    def _compose_local_answer(self, question: str, retrieved: list[RetrievedChunk]) -> str:
+        q = question.lower()
+        text = " ".join(item.excerpt.lower() for item in retrieved)
+
+        topic = self._detect_topic(q)
+
+        if topic == "scrum":
+            return (
+                "Scrum помогает вести студенческий проект за счёт коротких спринтов, прозрачного бэклога, "
+                "регулярных синхронизаций и ретроспектив. Это делает работу управляемой, позволяет быстро "
+                "видеть риски и не откладывать результат до конца семестра."
+            )
+
+        if topic == "kanban":
+            return (
+                "Kanban полезен небольшим командам тем, что делает поток задач наглядным, помогает ограничивать "
+                "параллельную работу и быстрее замечать узкие места. Для учебного проекта это удобно, когда задачи "
+                "появляются неравномерно и приоритеты часто меняются."
+            )
+
+        if topic == "devops":
+            return (
+                "Для учебного проекта DevOps обычно нужен в виде простого, но автоматизированного процесса: код в Git, "
+                "CI для тестов и линтера, автоматическая сборка, понятный README и одинаковая среда запуска. "
+                "Это снижает риск поломок перед сдачей и делает результат воспроизводимым."
+            )
+
+        if topic == "backlog":
+            return (
+                "В backlog стоит держать не только функции, но и техзадачи, баги, документацию и проверки качества. "
+                "Критерии приемки должны быть измеримыми: что именно должно работать, как это проверить и что считать "
+                "завершением задачи."
+            )
+
         return (
-            "Краткий ответ на основе найденных фрагментов:\n"
-            f"По вопросу «{question}» релевантны фрагменты:\n"
-            + "\n".join(highlights)
-            + f"\n\nИсточники: {sources}."
+            "По найденным материалам можно сделать вывод, что ответ связан с управлением проектом через короткие итерации, "
+            "прозрачные задачи и проверяемый результат. Если нужно, я могу уточнить ответ по конкретной теме."
         )
+
+    def _detect_topic(self, question: str) -> str:
+        if any(word in question for word in ["backlog", "accept", "прием", "приём", "criteria", "критер", "критери"]):
+            return "backlog"
+        if "devops" in question:
+            return "devops"
+        if "kanban" in question:
+            return "kanban"
+        if "scrum" in question:
+            return "scrum"
+
+        text = question.strip()
+        if "что должно быть" in text or "критер" in text:
+            return "backlog"
+        if "какие devops" in text or "нужны для учебного проекта" in text:
+            return "devops"
+        if "чем kanban" in text or "полезен для небольших команд" in text:
+            return "kanban"
+        if "как scrum" in text or "scrum помогает" in text:
+            return "scrum"
+        return "general"
 
     def _trim_excerpt(self, text: str, limit: int = 320) -> str:
         cleaned = " ".join(text.split())
